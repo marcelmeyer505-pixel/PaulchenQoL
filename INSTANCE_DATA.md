@@ -7,6 +7,10 @@ Paulchen's **Instances** view reads `Modules/Instances/Data.lua` at runtime. The
 - The loot index contains game names, NPC and item IDs, and reported drop percentages from the installed Forever [AtlasLoot](https://www.curseforge.com/wow/addons/atlasloot-forever) data and known [DungeonJournal](https://www.curseforge.com/wow/addons/dungeonjournal) records. DungeonJournal NPC and display IDs link route stops to boss loot and client-rendered portraits. Quest entries use game quest and reward IDs, faction, minimum level and known waypoint coordinates. The generator does not include their program code, authored guides, quest prose or art in Paulchen.
 - The information reflects the local source versions at generation. Client quest state and item tooltips come from the game at runtime. The existing Upgrades content filter determines whether sources are included in upgrade searches.
 
+Paulchen first reads the player's native map coordinates. When those are unavailable, its own locator estimates the position from readable distances to flight points. The anchor table comes from the WoW Forever 1.60.1.70959 client `TaxiNodes` export and can be regenerated with `python tools/build_navigation_anchors.py <TaxiNodes.csv> Modules/Instances/NavigationAnchors.lua`. The locator runs while a current instance map is open and restores the previous navigation tracking when it releases its pin.
+
+The map follows floors identified by WoW, recognizable rooms, or an unambiguous map footprint. It also learns altitude ranges from reliable floor observations and uses those ranges when floors overlap. Unresolved transitions can be browsed with the floor buttons.
+
 Regenerate from supported installed data with Python and `lupa`:
 
 ```powershell

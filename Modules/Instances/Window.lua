@@ -69,7 +69,10 @@ local function moveFloor(delta)
     for index, id in ipairs(s.entry.floors) do
         if id == s.floor then
             local nextFloor = s.entry.floors[index + delta]
-            if nextFloor then s.floor = nextFloor; guide.Refresh(true) end
+            if nextFloor then
+                s.floor, s.manualFloor = nextFloor, true
+                guide.Refresh(true)
+            end
             return
         end
     end
@@ -251,7 +254,7 @@ local function listRows(s)
             rows[#rows + 1] = { left = stop.alternate and name or ("%d. %s"):format(index, name),
                 right = bossUpgrades(scan.bosses[stop.loot]),
                 color = done and style.green or style.cream, action = function()
-                    s.floor = stop.floor
+                    s.floor, s.manualFloor = stop.floor, true
                     s.highlight = index
                     showLoot(stop.loot or stop.name)
                 end }
@@ -486,29 +489,72 @@ local function renderPlayerRoom(view, room, floor)
     for i = used + 1, #layer.lines do layer.lines[i]:Hide() end
 end
 
+local function hidePlayerMarker(marker)
+    marker.entry, marker.floor, marker.smooth = nil, nil, nil
+    marker.x, marker.y, marker.facing = nil, nil, nil
+    marker.targetX, marker.targetY, marker.targetFacing = nil, nil, nil
+    marker:Hide()
+end
+
+local function drawPlayerMarker(view, delta)
+    local marker = view.player
+    local x, y, facing = marker.targetX, marker.targetY, marker.targetFacing
+    if not x then return end
+    if marker.smooth and marker.x then
+        local dx, dy = x - marker.x, y - marker.y
+        if math.abs(dx) < .08 and math.abs(dy) < .08 then
+            local blend = 1 - math.exp(-24 * delta)
+            if math.abs(dx) > .0001 then x = marker.x + dx * blend end
+            if math.abs(dy) > .0001 then y = marker.y + dy * blend end
+            if facing and marker.facing then
+                local turn = (facing - marker.facing + math.pi) % (2 * math.pi) - math.pi
+                if math.abs(turn) > .005 then facing = marker.facing + turn * blend end
+            end
+        end
+    end
+    marker.x, marker.y = x, y
+    if facing ~= marker.facing then
+        marker.facing = facing
+        if facing then marker.arrow:SetRotation(facing) end
+    end
+    marker.arrow:SetShown(facing ~= nil)
+    marker.dot:SetShown(facing == nil)
+    local px, py = x * view:GetWidth(), -y * view:GetHeight()
+    if math.abs(px - (marker.px or math.huge)) >= .05 or math.abs(py - (marker.py or math.huge)) >= .05 then
+        marker.px, marker.py = px, py
+        marker:ClearAllPoints()
+        marker:SetPoint("CENTER", view, "TOPLEFT", px, py)
+    end
+    marker:Show()
+end
+
 local function updatePlayerMarker(view, follow)
     local marker = view.player
-    local floor, x, y, facing = guide.PlayerPosition(view.positionEntry, view.positionFloor)
+    if not view:IsVisible() then return end
+    local floor, x, y, facing, located = guide.PlayerPosition(view.positionEntry, view.positionFloor, view)
     if not floor then
         local room, roomFloor = guide.PlayerRoom(view.positionEntry, view.positionFloor)
         if roomFloor and roomFloor ~= view.positionFloor and follow and view.followFloor then
             view.followFloor(roomFloor)
         end
-        marker:Hide()
+        hidePlayerMarker(marker)
         renderPlayerRoom(view, room, roomFloor)
         return
     end
-    renderPlayerRoom(view)
+    local room = located and guide.PlayerRoom(view.positionEntry, floor)
+    renderPlayerRoom(view, room)
     if floor ~= view.positionFloor and follow and view.followFloor then
         view.followFloor(floor)
     end
-    if floor ~= view.positionFloor then marker:Hide(); return end
-    if facing then marker.arrow:SetRotation(facing) end
-    marker.arrow:SetShown(facing ~= nil)
-    marker.dot:SetShown(facing == nil)
-    marker:ClearAllPoints()
-    marker:SetPoint("CENTER", view, "TOPLEFT", x * view:GetWidth(), -y * view:GetHeight())
-    marker:Show()
+    if floor ~= view.positionFloor then hidePlayerMarker(marker); return end
+    if marker.entry ~= view.positionEntry or marker.floor ~= floor or marker.smooth ~= located then
+        hidePlayerMarker(marker)
+        marker.entry, marker.floor, marker.smooth = view.positionEntry, floor, located
+    elseif located and facing == nil then
+        facing = marker.targetFacing
+    end
+    marker.targetX, marker.targetY, marker.targetFacing = x, y, facing
+    drawPlayerMarker(view, 0)
 end
 
 local function scrollMap(viewport, view, x, y)
@@ -687,11 +733,16 @@ local function createMap(f, parent)
     view:SetScript("OnUpdate", function(self, delta)
         if not self.positionEntry then return end
         elapsed = elapsed + delta
-        if elapsed < .05 then return end
-        elapsed = 0
-        updatePlayerMarker(self, true)
+        if elapsed >= .05 then
+            elapsed = 0
+            updatePlayerMarker(self, true)
+        end
+        drawPlayerMarker(self, delta)
     end)
-    view:SetScript("OnHide", function() player:Hide() end)
+    view:SetScript("OnHide", function(self)
+        hidePlayerMarker(player)
+        if guide.navigation then guide.navigation.Release(self) end
+    end)
     viewport:SetScript("OnMouseWheel", function(self, delta)
         if delta == 0 or not f.mapSelection then return end
         local index = self.zoomLevel
@@ -711,6 +762,13 @@ local function createMap(f, parent)
         renderMap(f, f.mapSelection)
     end)
     viewport:SetScript("OnMouseDown", function(self, mouseButton)
+        if mouseButton == "MiddleButton" and f.mapSelection then
+            self.zoomLevel = 1
+            stopMapDrag(self)
+            layoutMap(self, view, 0, 0)
+            renderMap(f, f.mapSelection)
+            return
+        end
         if mouseButton ~= "LeftButton" or self.zoomLevel == 1 then return end
         local startX, startY = GetCursorPosition()
         local scrollX, scrollY = self:GetHorizontalScroll(), self:GetVerticalScroll()
@@ -768,6 +826,12 @@ function guide.GetPage(parent)
         end)
     end
     createMap(f, f)
+    f.map.followFloor = function(floor)
+        local s = current()
+        if s.manualFloor then return end
+        s.floor = floor
+        renderMap(f, s)
+    end
     f.openBoss = function(stop) showLoot(stop.loot or stop.name) end
     f.viewport:SetSize(mapWidth, mapHeight)
     f.viewport:SetPoint("TOPLEFT", 16, -98)

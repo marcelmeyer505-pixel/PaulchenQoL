@@ -58,7 +58,7 @@ function advance(seconds)
     now = untilTime
 end
 
-items, sales, bagSize = {}, {}, 20
+items, sales, bagSize, bankItems = {}, {}, 20, {}
 function item(slot, id, fields)
     local value = {
         hyperlink = "|Hitem:" .. id .. ":0:0:0:0:0:0|h[Item]|h",
@@ -90,6 +90,16 @@ C_Container = {
     end,
 }
 C_Item = {
+    GetItemCount = function(id, includeBank)
+        local count = includeBank and (bankItems[id] or 0) or 0
+        for _, item in pairs(items) do
+            if item.itemID == id then
+                if item.stackCount == secret then return secret end
+                count = count + item.stackCount
+            end
+        end
+        return count
+    end,
     GetItemInfo = function(link)
         for _, item in pairs(items) do
             if item.hyperlink == link then
@@ -99,7 +109,8 @@ C_Item = {
     end,
     GetItemInfoInstant = function(link)
         local id = tonumber(link:match("item:(%d+)"))
-        return id, nil, nil, nil, nil, id == 300 and 12 or 7
+        local isQuestItem = id == 300 or id == 12840 or id == 12841 or id == 12843
+        return id, nil, nil, nil, nil, isQuestItem and 12 or 7
     end,
 }
 
@@ -122,6 +133,7 @@ function GetQuestReward(choice) record("reward", choice) end
 function GetNumActiveQuests() return #activeQuests end
 function GetNumAvailableQuests() return #availableQuests end
 function GetActiveTitle(i) return "Active", activeQuests[i].isComplete end
+function GetActiveQuestID(i) return activeQuests[i].questID end
 function GetAvailableQuestInfo(i) return false, availableQuests[i].frequency, false, false, availableQuests[i].questID end
 function SelectActiveQuest(i) record("classicActive", i) end
 function SelectAvailableQuest(i) record("classicAvailable", i) end
@@ -147,10 +159,25 @@ function page(event, data)
     fire(event)
     advance(0)
 end
+
+function LootWonAlertFrame_SetUp(frame, link, quantity)
+    if link == "unresolved" then
+        error("bad argument #1 to '?' (Usage: local isAzeriteEmpoweredItem = C_AzeriteEmpoweredItem.IsAzeriteEmpoweredItemByID(itemInfo))")
+    elseif link == "other error" then
+        error("Unexpected toast setup error")
+    end
+    frame.link, frame.quantity = link, quantity
+end
+LootAlertSystem = {setUpFunction = LootWonAlertFrame_SetUp}
+PopupEventManager = {}
+function PopupEventManager:RegisterCallback(event, callback, owner)
+    assert(event == "PopupOpened" and not self.onOpen)
+    self.onOpen = function(dialog) callback(owner, dialog) end
+end
 ''')
 load = lua.eval('function(code, name) assert(loadstring(code, "@" .. name))("PaulchenQoL", app) end')
 for path in ("Localization.lua", "Core.lua", "Style.lua", "Modules/Comfort/Window.lua",
-             "Modules/Comfort/Vendor.lua", "Modules/Comfort/Quests.lua"):
+             "Modules/Comfort/Vendor.lua", "Modules/Comfort/Loot.lua", "Modules/Comfort/Quests.lua"):
     load((root / path).read_text(encoding="utf-8-sig"), path)
 
 lua.execute(r'''
@@ -280,5 +307,111 @@ page("QUEST_GREETING")
 assert(actions[12][1] == "classicAvailable")
 StaticPopup1.visible = true; detail(73)
 assert(#actions == 12)
+
+-- The three turn-ins appear as available even when their bags are short.
+StaticPopup1.visible = false
+activeQuests, offers, actions = {}, {}, {}
+availableQuests = {{questID = 5510}, {questID = 5509}, {questID = 5508}}
+items, bankItems = {}, {[12840] = 20, [12841] = 10, [12843] = 1}
+item(1, 12840, {stackCount = 19})
+item(2, 12841, {stackCount = 9})
+page("GOSSIP_SHOW")
+page("QUEST_GREETING")
+assert(#actions == 0, "Incomplete stacks and bank stock cannot open a turn-in")
+
+comfort.SetEnabled("questRegular", false)
+comfort.SetEnabled("questDaily", false)
+comfort.SetEnabled("questWeekly", false)
+local invader = item(3, 12841)
+activeQuests = {{questID = 5510, isComplete = true}}
+page("GOSSIP_SHOW")
+assert(#actions == 1 and actions[1][1] == "available" and actions[1][2] == 5509)
+page("QUEST_PROGRESS", {id = 5509, items = {invader.hyperlink}})
+page("QUEST_COMPLETE", {id = 5509})
+assert(#actions == 3 and actions[2][1] == "progress" and actions[3][1] == "reward")
+fire("QUEST_TURNED_IN", 5509)
+fire("GOSSIP_CLOSED")
+
+items[2], items[3] = nil, nil
+local corruptor = item(4, 12843)
+page("QUEST_GREETING")
+assert(#actions == 4 and actions[4][1] == "classicAvailable" and actions[4][2] == 3)
+items[4] = nil
+page("QUEST_PROGRESS", {id = 5508, items = {corruptor.hyperlink}})
+page("QUEST_COMPLETE", {id = 5508})
+assert(#actions == 4, "A lost item between selection and progress prevents automatic handover")
+fire("QUEST_FINISHED")
+activeQuests = {}
+
+item(5, 12840)
+marks["12840"] = "keep"
+page("GOSSIP_SHOW")
+assert(#actions == 4, "Marked stones are left for manual turn-in")
+marks["12840"] = nil
+items[5].stackCount = secret
+page("GOSSIP_SHOW")
+assert(#actions == 4, "An unreadable bag count cannot trigger a selection")
+items[5].stackCount = 1
+item(6, 12843)
+comfort.SetEnabled("questRegular", true)
+comfort.SetEnabled("questTurnIn", false)
+page("GOSSIP_SHOW")
+assert(#actions == 4, "Regular quest acceptance alone must not select a known turn-in")
+comfort.SetEnabled("questTurnIn", true)
+page("GOSSIP_SHOW")
+assert(#actions == 5 and actions[5][1] == "available" and actions[5][2] == 5510,
+    "When multiple turn-ins are ready, pick the first one in the menu")
+
+local binds, popup = {}, StaticPopup1
+function GetLootSlotLink() error("The binding flow must not need to read the loot link") end
+function popup:Hide() self.visible = false end
+function ConfirmLootSlot(slot)
+    assert(popup.visible and popup.which == "LOOT_BIND" and popup.data == slot)
+    if slot == 5 then return false end
+    binds[#binds + 1] = slot
+end
+local function openPrompt(slot, which)
+    popup.visible, popup.which, popup.data = true, which or "LOOT_BIND", slot
+    PopupEventManager.onOpen(popup)
+end
+local function prompt(slot, which)
+    openPrompt(slot, which)
+    advance(0)
+end
+for slot = 1, 4 do prompt(slot) end
+assert(#binds == 4 and binds[1] == 1 and binds[2] == 2 and binds[3] == 3 and binds[4] == 4 and not popup.visible,
+    "The native loot binding popup supplies the slot even before the link is available")
+prompt(1, "CONFIRM_LOOT_ROLL")
+assert(#binds == 4 and popup.visible, "Loot rolls use a separate confirmation")
+prompt(5)
+assert(#binds == 4 and popup.visible, "A declined confirmation leaves the native popup open")
+prompt(secret)
+assert(#binds == 4 and popup.visible, "A protected slot cannot be confirmed")
+shift = true; prompt(1); shift = false
+assert(#binds == 4 and popup.visible)
+comfort.SetEnabled("lootScourgestones", false) -- Preserve an opt-out from the earlier setting.
+prompt(1)
+assert(#binds == 4 and popup.visible)
+comfort.SetEnabled("lootBind", true)
+prompt(4)
+assert(#binds == 5 and binds[5] == 4)
+openPrompt(1)
+fire("LOOT_CLOSED")
+advance(0)
+assert(#binds == 5 and popup.visible, "Closing loot invalidates a queued confirmation")
+openPrompt(1)
+popup.data = 4
+advance(0)
+assert(#binds == 5 and popup.visible, "A recycled popup cannot confirm a different slot")
+
+local setupToast = LootAlertSystem.setUpFunction
+local alert = {}
+local equipment = "|Hitem:90001:0:0|h[Equipment]|h"
+assert(setupToast(alert, equipment, 2) == nil and alert.link == equipment and alert.quantity == 2)
+assert(setupToast({}, "unresolved", 1) == false, "The Blizzard queue releases the broken toast")
+local ok, reason = pcall(setupToast, {}, "other error", 1)
+assert(not ok and reason:find("Unexpected toast setup error", 1, true))
+fire("PLAYER_LOGIN")
+assert(LootAlertSystem.setUpFunction == setupToast, "The guard is installed only once")
 ''')
-print("Comfort automation passed: marked variants, protected slots, verified sales, quest types, costs, rewards, NPC choices and cancellation.")
+print("Comfort automation passed: sales, quests, item binding confirmations and queued loot alerts.")

@@ -198,8 +198,82 @@ local function projectFloor(floor, north, west)
     if app.ValidMapPoint(x, y) then return x, y end
 end
 
-local function mapFacing(floor)
-    local facing = read(GetPlayerFacing)
+local function containsRoomPoint(shapes, x, y)
+    for _, box in ipairs(shapes or {}) do
+        local dx, dy = (x - box[2]) * 1002, (y - box[3]) * 668
+        local cos, sin = math.cos(box[6]), math.sin(box[6])
+        if math.abs(dx * cos + dy * sin) <= box[4] / 2 and math.abs(dy * cos - dx * sin) <= box[5] / 2 then
+            return true
+        end
+    end
+end
+
+local function containsArtPoint(floor, x, y)
+    x, y = x * 1002, y * 668
+    for _, piece in ipairs(guide.floors[floor].art or {}) do
+        if x >= piece[2] and x <= piece[2] + piece[4] and y >= piece[3] and y <= piece[3] + piece[5] then return true end
+    end
+end
+
+local function learnedHeights()
+    local db = app.Settings()
+    if type(db.instanceFloorHeights) ~= "table" then db.instanceFloorHeights = {} end
+    return db.instanceFloorHeights
+end
+
+local function rememberHeight(floor, height)
+    if not height then return end
+    local known = learnedHeights()
+    local previous = known[floor]
+    if previous == nil then
+        known[floor] = { height, height }
+    elseif type(previous) == "table" and type(previous[1]) == "number" and type(previous[2]) == "number"
+        and height >= previous[1] - 12 and height <= previous[2] + 12 then
+        previous[1], previous[2] = math.min(height, previous[1]), math.max(height, previous[2])
+    end
+end
+
+local function estimatedFloor(entry, preferred, north, west, height)
+    local room = guide.PlayerRoom(entry, preferred)
+    local projected, candidates, bestRank = {}, {}, 0
+    for _, floor in ipairs(entry.floors) do
+        local x, y = projectFloor(floor, north, west)
+        if x then
+            projected[#projected + 1] = floor
+            local rank = 1
+            if containsArtPoint(floor, x, y) then rank = 2 end
+            for _, known in ipairs(entry.rooms or {}) do
+                if containsRoomPoint(known.shapes[floor], x, y) then rank = 3; break end
+            end
+            if room and room.shapes[floor] then
+                rank = containsRoomPoint(room.shapes[floor], x, y) and 5 or 4
+            end
+            if rank > bestRank then bestRank, candidates = rank, {} end
+            if rank == bestRank then candidates[#candidates + 1] = floor end
+        end
+    end
+    if #projected == 1 or bestRank >= 4 and #candidates == 1 then
+        rememberHeight(candidates[1], height)
+        return candidates[1]
+    end
+    if height then
+        local known, resolved = learnedHeights()
+        for _, floor in ipairs(bestRank >= 4 and candidates or projected) do
+            local range = known[floor]
+            if type(range) == "table" and type(range[1]) == "number" and type(range[2]) == "number"
+                and height >= range[1] - 4 and height <= range[2] + 4 then
+                if resolved then return preferred end
+                resolved = floor
+            end
+        end
+        if resolved then return resolved end
+    end
+    if #candidates == 1 then return candidates[1] end
+    if #candidates > 0 then return preferred end
+end
+
+local function mapFacing(floor, heading)
+    local facing = read(GetPlayerFacing) or heading
     if type(facing) ~= "number" then return end
     local position = guide.floors[floor] and guide.floors[floor].position
     if not position or not position[6] then return facing end
@@ -210,34 +284,52 @@ local function mapFacing(floor)
     return math.atan2(-x, -y * 2 / 3)
 end
 
-function guide.PlayerPosition(entry, preferred)
-    if not C_Map or not preferred or not entry.id or entry.id ~= knownInstance() then return end
-    local best = read(C_Map.GetBestMapForUnit, "player")
+function guide.PlayerPosition(entry, preferred, view)
+    local navigation = guide.navigation
+    if not preferred or not entry.id or entry.id ~= knownInstance() then
+        if navigation then navigation.Release(view) end
+        return
+    end
+    local best = read(C_Map and C_Map.GetBestMapForUnit, "player")
     local floor
     for _, candidate in ipairs(guide.byID[entry.id] or {}) do
         for _, id in ipairs(candidate.floors) do
             if best == id then
-                if candidate ~= entry then return end
+                if candidate ~= entry then
+                    if navigation then navigation.Release(view) end
+                    return
+                end
                 floor = id
             end
         end
     end
     local selected = floor or preferred
-    local x, y = app.worldMap.Vector(read(C_Map.GetPlayerMapPosition, selected, "player"))
-    if app.ValidMapPoint(x, y) then return selected, x, y, mapFacing(selected) end
-    if not UnitPosition then return end
-    local ok, north, west, _, mapID = pcall(UnitPosition, "player")
-    if not ok then return end
+    local x, y = app.worldMap.Vector(read(C_Map and C_Map.GetPlayerMapPosition, selected, "player"))
+    if app.ValidMapPoint(x, y) then
+        if navigation then navigation.Release(view) end
+        return selected, x, y, mapFacing(selected)
+    end
+
+    local ok, north, west, height, mapID = pcall(UnitPosition, "player")
     north, west, mapID = app.Readable(north), app.Readable(west), app.Readable(mapID)
-    if type(north) ~= "number" or type(west) ~= "number" or mapID and mapID ~= entry.id then return end
+    local native = ok and type(north) == "number" and type(west) == "number" and (mapID == nil or mapID == entry.id)
+    local heading, heightError
+    if native then
+        if navigation then navigation.Release(view) end
+        height = app.Readable(height)
+    elseif navigation then
+        north, west, heading, height, heightError = navigation.Position(view, entry.id, selected)
+        if not heightError or heightError > 6 then height = nil end
+    else
+        return
+    end
+    if type(north) ~= "number" or type(west) ~= "number" then return end
+    if type(height) ~= "number" or not (height > -3000 and height < 4000) then height = nil end
+    selected = floor or estimatedFloor(entry, preferred, north, west, height)
     x, y = projectFloor(selected, north, west)
-    if x then return selected, x, y, mapFacing(selected) end
-    if floor then return end
-    for _, id in ipairs(entry.floors) do
-        if id ~= selected then
-            x, y = projectFloor(id, north, west)
-            if x then return id, x, y, mapFacing(id) end
-        end
+    if x then
+        if floor then rememberHeight(floor, height) end
+        return selected, x, y, mapFacing(selected, heading), not native
     end
 end
 
@@ -255,6 +347,7 @@ function guide.Open(key, tab, floor, boss)
     if not entry then return end
     guide.selection = {
         entry = entry, tab = tab == "route" and "map" or tab or "map", floor = floor or entry.floors[1], boss = boss,
+        manualFloor = boss ~= nil and floor ~= nil,
     }
     app.OpenDashboard("instances")
     if guide.Refresh then guide.Refresh(true) end
@@ -281,7 +374,11 @@ events:SetScript("OnEvent", function(_, event, encounter, _, _, _, success)
         end
         return
     end
-    if event == "PLAYER_LEAVING_WORLD" then noteOutside(); return end
+    if event == "PLAYER_LEAVING_WORLD" then
+        if guide.navigation then guide.navigation.Reset() end
+        noteOutside()
+        return
+    end
     if event == "QUEST_DETAIL" or event == "QUEST_PROGRESS" or event == "QUEST_COMPLETE" then
         if guide.selection and guide.selection.tab == "quests" then guide.QueueRefresh() end
         return
@@ -298,6 +395,7 @@ events:SetScript("OnEvent", function(_, event, encounter, _, _, _, success)
     if locationChanged then
         local id = knownInstance()
         if id ~= currentID then
+            if guide.navigation then guide.navigation.Reset() end
             for _, entry in ipairs(guide.byID[id] or {}) do
                 guide.defeated[entry.key] = nil
             end

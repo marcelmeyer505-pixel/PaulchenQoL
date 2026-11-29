@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0 — 2026-11-29
+
+- Add standalone player positioning to the instance map. Paulchen estimates your position from the client's flight point distances when direct coordinates are unavailable.
+- Smooth the player arrow between measurements and retain its last confirmed position and heading while standing still. Follow the current floor when the map, room, or learned elevation identifies it. Restore previous navigation tracking when the map closes.
+- Open the map for your current instance with `/pq instances` or `/pq instanzen`. Use the middle mouse button to reset the map zoom.
+- Add a world map menu checkbox for Blizzard's quest objective areas and markers.
+- Automatically confirm binding for directly looted items when the Comfort setting is enabled. Hold Shift to confirm manually. Skip malformed Blizzard loot notifications that would otherwise cause an Azerite item lookup error.
+- Check the bag counts for Duke Nicholas Zverenhoff's three repeatable Scourgestone turn-ins. Choose an eligible quest based on the stones you actually carry.
+
 ## 0.13.0 — 2026-11-24
 
 - Add world map controls for coordinates, zones, and exploration, plus markers for flight points, portals, crossings, dungeon entrances, and ready quest turn-ins. The map tools run without Leatrix.

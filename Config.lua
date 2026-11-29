@@ -227,7 +227,9 @@ function app.CompanionCommand(message)
     elseif (cmd == "karte" or cmd == "map") and ToggleWorldMap then
         ToggleWorldMap()
     elseif (cmd == "instanzen" or cmd == "instances") and app.instances then
-        app.OpenDashboard("instances")
+        local entry, floor = app.instances.CurrentMap()
+        if entry then app.instances.Open(entry.key, "map", floor)
+        else app.OpenDashboard("instances") end
     elseif (cmd == "beute" or cmd == "loot") and app.upgrades and app.upgrades.loot then
         app.upgrades.loot.Open()
     elseif (cmd == "komfort" or cmd == "comfort") and app.comfort then

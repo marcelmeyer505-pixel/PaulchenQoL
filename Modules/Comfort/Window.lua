@@ -4,15 +4,19 @@ local comfort = {}
 app.comfort = comfort
 
 local defaults = {
-    sellSummary = true,
+    sellSummary = true, lootBind = true,
     mapCompact = true, mapMouseCoords = true, mapPlayerCoords = true, mapZoneMenu = true,
-    mapCoordsBackground = true, mapDungeons = true, mapInterior = true,
+    mapCoordsBackground = true, mapDungeons = true, mapInterior = true, mapPlayerLocation = true,
     mapNoBlackout = true, mapNoFade = true, mapFlight = true, mapPortals = true, mapCrossings = true, mapLearnCrossings = true,
 }
 
 function comfort.Enabled(key)
     local settings = app.Settings().comfort
-    if type(settings) == "table" and type(settings[key]) == "boolean" then return settings[key] end
+    if type(settings) == "table" then
+        if type(settings[key]) == "boolean" then return settings[key] end
+        if key == "lootBind" and type(settings.lootScourgestones) == "boolean" then return settings.lootScourgestones end
+        if key == "mapPlayerLocation" and type(settings.mapDungeonNav) == "boolean" then return settings.mapDungeonNav end
+    end
     return defaults[key] == true
 end
 
@@ -53,6 +57,8 @@ local categories = {
         { "sellPoor", "Graue Gegenstände automatisch verkaufen",
             "Verkauft graue Ware beim Händler. Vormerkungen außer „Händler“ schützen den Stapel. Halte Umschalt beim Ansprechen, um den Verkauf zu überspringen." },
         { "sellSummary", "Verkauf im Chat zusammenfassen", nil, "sellPoor" },
+        { "lootBind", "Bindung beim Plündern automatisch bestätigen",
+            "Bestätigt die Bindung aller direkt geplünderten Gegenstände. Halte Umschalt für die manuelle Bestätigung." },
     } },
     { "Quests & Dialoge", {
         { "questRegular", "Normale Quests automatisch annehmen" },
@@ -87,6 +93,8 @@ local categories = {
         { "mapDungeons", "Instanz- und Raideingänge anzeigen",
             "Öffnet die Innenkarte im Paulchen-Instanzführer." },
         { "mapInterior", "Innenkarte beim Öffnen in Instanzen", "Die Kartentaste öffnet in bekannten Instanzen direkt Paulchens Instanzkarte. Über Weltkarte kommst du zur Außenkarte." },
+        { "mapPlayerLocation", "Spielerortung in Instanzen",
+            "Berechnet deine Position auf der geöffneten Instanzkarte. Beim Schließen stellt Paulchen den vorherigen Navigationsmarker wieder her." },
         { "mapZoneLevels", "Ungefähre Gebietsstufen anzeigen" },
         { "mapFishing", "Ungefähre Angelfertigkeit anzeigen" },
         { "mapReveal", "Unerforschte Karte aufdecken" },

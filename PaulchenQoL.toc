@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Paulchen QoL
-## Notes: Companion, logbook, upgrades, auction scans and quest turn-ins
-## Notes-deDE: Begleiter, Logbuch, Upgrades, Auktionsscan und Questabgaben
-## Version: 0.13.0
+## Notes: Companion, instance maps with live positioning, inventory, gear upgrades, and logbook
+## Notes-deDE: Begleiter, Instanzkarten mit Spielerortung, Taschen, Ausrüstungs-Upgrades und Logbuch
+## Version: 0.14.0
 ## LoadSavedVariablesFirst: 1
 ## SavedVariables: PaulchenQoLSettings, PaulchenQoLAuctionDB
 ## SavedVariablesPerCharacter: PaulchenQoLDB, PaulchenQoLTimelineDB, PaulchenQoLUpgradesDB
@@ -37,9 +37,12 @@ Modules\Auction\Prices.lua
 Inventory.lua
 Modules\Comfort\Window.lua
 Modules\Comfort\Vendor.lua
+Modules\Comfort\Loot.lua
 Modules\Comfort\Quests.lua
 Modules\Instances\Data.lua
 Modules\Instances\Guide.lua
+Modules\Instances\NavigationAnchors.lua
+Modules\Instances\Navigation.lua
 Modules\Instances\Quests.lua
 Modules\Instances\Window.lua
 Modules\WorldMap\ExplorationData.lua

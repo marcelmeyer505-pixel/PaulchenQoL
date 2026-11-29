@@ -12,10 +12,16 @@ lua.execute(r'''
 app, frames, timers = {}, {}, {}
 secret, clock, playerMap, worldX, combat = {}, 10, 1411, 100, false
 cursorX, cursorY, mouseDown = 250, 320, false
+questPOI, questAreaRefreshes = false, 0
 function issecretvalue(value) return value == secret end
 function GetLocale() return "deDE" end
 function GetTime() return clock end
 function InCombatLockdown() return combat end
+function GetCVarBool(name) return name == "questPOI" and questPOI end
+function SetCVar(name, value)
+    assert(not combat and name == "questPOI" and (value == "0" or value == "1"))
+    questPOI = value == "1"
+end
 function UnitFactionGroup() return "Horde" end
 function CreateVector2D(x, y) return { x = x, y = y } end
 function GetCursorPosition() return cursorX, cursorY end
@@ -167,9 +173,13 @@ function map:GetNormalizedCursorPosition() return .3, .4 end
 function map:EnumeratePinsByTemplate(template)
     local returned
     return function()
-        if returned or self.id ~= 1411 or template ~= "FlightPointPinTemplate" then return end
+        if returned or self.id ~= 1411 then return end
         returned = true
-        return { IsShown = function() return true end, GetPosition = function() return .3, .4 end }
+        if template == "QuestBlobPinTemplate" then
+            return { MarkDirty = function() questAreaRefreshes = questAreaRefreshes + 1 end }
+        elseif template == "FlightPointPinTemplate" then
+            return { IsShown = function() return true end, GetPosition = function() return .3, .4 end }
+        end
     end
 end
 function map:AddDataProvider(provider)
@@ -181,7 +191,7 @@ map:HookScript("OnHide", function()
     for _, provider in ipairs(map.providers) do provider:OnHide() end
 end)
 function ToggleWorldMap() map:SetShown(not map:IsShown()) end
-mapKeys, overrides = { "M" }, {}
+mapKeys, overrides, overridePriority = { "M" }, {}, {}
 function GetBindingKey(command)
     assert(command == "TOGGLEWORLDMAP")
     return unpack(mapKeys)
@@ -189,12 +199,12 @@ end
 function ClearOverrideBindings(owner)
     assert(not combat)
     for key, frame in pairs(overrides) do
-        if frame == owner then overrides[key] = nil end
+        if frame == owner then overrides[key], overridePriority[key] = nil, nil end
     end
 end
 function SetOverrideBindingClick(owner, priority, key, name)
-    assert(not combat and not priority and name == "PaulchenQoLInstanceMapBinding")
-    overrides[key] = owner
+    assert(not combat and name == "PaulchenQoLInstanceMapBinding")
+    overrides[key], overridePriority[key] = owner, priority
 end
 function mapKey(key)
     local handler = overrides[key]
@@ -223,6 +233,11 @@ local function menuItem(name, callback)
     end
     node.CreateTitle = node.CreateButton
     function node:CreateRadio(label, selected, click) return self:CreateButton(label, click) end
+    function node:CreateCheckbox(label, selected, click)
+        local item = self:CreateButton(label, click)
+        item.isSelected = selected
+        return item
+    end
     return node
 end
 MenuUtil = { CreateContextMenu = function(owner, populate)
@@ -366,6 +381,21 @@ local function widget(text)
 end
 widget("Spieler  25,0 / 50,0     ·     Maus  30,0 / 40,0")
 assert(select(4, widget("Kartenoptionen"):GetPoint()) == 278, "A hidden tab does not leave a gap")
+local layout = widget("Kartenoptionen")
+layout.scripts.OnClick(layout)
+local questFilter = assert(menu.children["Questziele auf der Karte anzeigen"])
+assert(not questFilter.isSelected() and not questPOI, "Opening the map preserves the native quest filter")
+questFilter.callback()
+flush()
+assert(questFilter.isSelected() and questPOI and questAreaRefreshes == 1)
+assert(map.providers[1].used == 1, "Quest turn-ins stay enabled independently of the native objective filter")
+combat = true
+questFilter.callback()
+assert(questPOI and questAreaRefreshes == 1)
+combat = false
+questFilter.callback()
+assert(not questFilter.isSelected() and questAreaRefreshes == 2)
+flush()
 local zones = widget("Gebiete")
 zones.scripts.OnClick(zones)
 menu.children.Kalimdor.children.Brachland.callback()
@@ -538,7 +568,9 @@ print("Dungeon entrance links, Journal map and quests, Routes fallback and share
 
 for path in ("Data/DungeonSeedDungeons.lua", "Data/DungeonSeedQuests.lua", "Data/DungeonSeedPlaces.lua", "Data/DungeonQuestHints.lua",
              "DungeonQuestProvider.lua", "DungeonQuests.lua", "Modules/Instances/Data.lua",
-             "Modules/Instances/Guide.lua", "Modules/Instances/Quests.lua", "Modules/Instances/Window.lua"):
+             "Modules/Instances/Guide.lua", "Modules/Instances/NavigationAnchors.lua", "Modules/Instances/Navigation.lua",
+             "Modules/Instances/Quests.lua",
+             "Modules/Instances/Window.lua"):
     load((root / path).read_text(encoding="utf-8-sig"), path)
 lua.execute(r'''
 ForeverDungeonJournal_NS, ForeverDungeonRoutes, AtlasLoot = nil, nil, nil
@@ -1221,6 +1253,140 @@ assert(not next(overrides), "The native bindings have been restored outside inst
 mapKey("ALT-M")
 assert(map:IsShown() and not instancePage:IsVisible())
 
+-- Exercise the standalone locator with real flight point coordinates and simulated client distance readings.
+local navEntry = guide.byKey.scholomance
+local firstFloor, secondFloor = navEntry.floors[1], navEntry.floors[2]
+local rect = guide.floors[secondFloor].position
+local roomName, roomX, roomY
+for _, room in ipairs(navEntry.rooms) do
+    if room.mainFloor == secondFloor and room.shapes[secondFloor] then
+        roomName, roomX, roomY = room.name, room.shapes[secondFloor][1][2], room.shapes[secondFloor][1][3]
+        break
+    end
+end
+assert(roomName)
+local north, west
+if rect[6] then
+    local det = rect[1] * rect[5] - rect[2] * rect[4]
+    local x, y = roomX - rect[3], roomY - rect[6]
+    north, west = (x * rect[5] - rect[2] * y) / det, (rect[1] * y - x * rect[4]) / det
+else
+    north = rect[3] - (rect[3] - rect[1]) * roomY
+    west = rect[4] - (rect[4] - rect[2]) * roomX
+end
+local flightPoints = {}
+for _, anchor in ipairs(app.instanceNavigationAnchors) do flightPoints[anchor[1]] = anchor end
+local kind, pin, changedAt, protected, altitude, speed = 1, 12345, 0, false, 40, 0
+local switches = 0
+C_SuperTrack = {
+    GetSuperTrackedMapPin = function() return kind, pin end,
+    GetHighestPrioritySuperTrackingType = function() return pin and 6 end,
+    SetSuperTrackedMapPin = function(k, id)
+        kind, pin, changedAt = k, id, clock
+        switches = switches + 1
+    end,
+    ClearSuperTrackedMapPin = function() kind, pin = nil, nil end,
+}
+C_Navigation = {GetDistance = function()
+    if protected then return secret end
+    local point = flightPoints[pin]
+    if not point or clock - changedAt < .12 then return 0 end
+    local range = math.sqrt((north-point[2])^2 + (west-point[3])^2 + (altitude-point[4])^2)
+    return math.floor(range * 10 + .5) / 10
+end}
+local function sampleMap(n)
+    for _ = 1, n do
+        clock = clock + .06
+        updatePosition(instancePage.map)
+    end
+end
+GetPlayerFacing = function() return .7 end
+GetUnitSpeed = function() return speed end
+GetSubZoneText = function() return roomName end
+inDungeon, dungeonID, interiorFloor = true, navEntry.id, nil
+function UnitPosition() return secret, secret, nil, dungeonID end
+map:Hide()
+fire("PLAYER_ENTERING_WORLD")
+flush()
+assert(not overridePriority["ALT-M"] and not DungeonNavLocator, "Paulchen's binding needs no other addon")
+guide.Open(navEntry.key, "map", firstFloor)
+sampleMap(100)
+assert(guide.selection.floor == secondFloor and instancePage.map.player:IsVisible(),
+    "A standalone fix moves the arrow and follows the recognized room's floor")
+local arrowX = select(4, instancePage.map.player:GetPoint())
+assert(math.abs(arrowX / instancePage.map:GetWidth() - roomX) < .01)
+assert(instancePage.map.player.arrow:IsShown() and kind == 2 and switches >= 5)
+local oldNorth = north
+speed = 4
+fire("PLAYER_STARTED_MOVING")
+for _ = 1, 45 do
+    north = north + .24
+    sampleMap(1)
+end
+assert(instancePage.map.player:IsVisible() and north > oldNorth)
+assert(math.abs(select(5, instancePage.map.player:GetPoint()) / instancePage.map:GetHeight() + roomY) > .01,
+    "The arrow moves with new distance samples")
+local player = instancePage.map.player
+local remaining = math.abs(player.targetY - player.y)
+clock = clock + .016
+instancePage.map.scripts.OnUpdate(instancePage.map, .016)
+assert(remaining > .0001 and math.abs(player.targetY - player.y) < remaining,
+    "The arrow advances on a rendered frame between position samples")
+
+local floorHeight = app.Settings().instanceFloorHeights
+assert(floorHeight[secondFloor], "A reliable position in a named room records the floor's altitude")
+local lowerPosition = guide.floors[firstFloor].position
+guide.floors[firstFloor].position = rect
+interiorFloor = firstFloor
+function UnitPosition() return north, west, -30, dungeonID end
+guide.PlayerPosition(navEntry, firstFloor, instancePage.map)
+assert(floorHeight[firstFloor], "The native floor ID supplies another independent altitude observation")
+interiorFloor, GetSubZoneText = nil, nil
+function UnitPosition() return secret, secret, nil, dungeonID end
+altitude = -30
+sampleMap(100)
+assert(guide.selection.floor == firstFloor and instancePage.map.player:IsVisible(),
+    "Learned altitude distinguishes overlapping floors even without a named room")
+altitude = 40
+sampleMap(120)
+assert(guide.selection.floor == secondFloor and instancePage.map.player:IsVisible(),
+    "The map follows the return to the higher floor")
+guide.floors[firstFloor].position = lowerPosition
+speed = 0
+fire("PLAYER_STOPPED_MOVING")
+GetPlayerFacing = function() return secret end
+protected = true
+sampleMap(14)
+local stoppedY = player.y
+sampleMap(84)
+assert(player:IsVisible() and player.arrow:IsShown() and math.abs(player.y - stoppedY) < .0001,
+    "The parked arrow keeps its position and heading during a prolonged measurement gap")
+speed = 4
+fire("PLAYER_STARTED_MOVING")
+sampleMap(1)
+assert(player:IsVisible(), "Resuming movement starts at the parked position")
+sampleMap(36)
+assert(not instancePage.map.player:IsShown(), "Protected distance samples cannot keep a stale arrow visible")
+speed = 0
+fire("PLAYER_STOPPED_MOVING")
+sampleMap(6)
+assert(not player:IsShown(), "Stopping after unmeasured movement does not revive an obsolete position")
+instancePage.map:Hide()
+assert(kind == 1 and pin == 12345, "Closing the map restores the player's previous pin")
+instancePage.map:Show()
+protected = false
+sampleMap(8)
+kind, pin = 1, 67890
+sampleMap(12)
+assert(kind == 1 and pin == 67890, "Changing the pin stops Paulchen from switching flight points")
+instancePage.map:Hide()
+assert(kind == 1 and pin == 67890)
+C_SuperTrack, C_Navigation, UnitPosition, GetSubZoneText, GetPlayerFacing = nil, nil, nil, nil, nil
+GetUnitSpeed = nil
+inDungeon, dungeonID, interiorFloor = false, nil, nil
+fire("PLAYER_ENTERING_WORLD")
+flush()
+
 app.upgrades = { gear = { SkillRank = function() return nil end } }
 ''')
 for path in ("Modules/Upgrades/Content.lua", "Modules/Upgrades/Sources.lua"):
@@ -1233,4 +1399,4 @@ assert(drop[1].location.instanceID == 43 and #app.upgrades.GetSources(scan, 6473
 assert(not app.upgrades.CanSearchItem(scan, 17063), "The standalone loot index respects locked raids")
 assert(next(scan.instanceQuestRewards), "The standalone quest reward index is populated")
 ''')
-print("Standalone instance guide, Stratholme markers, map switching, wings, routes, and loot passed with all three addons absent.")
+print("Standalone instance guide, live position, automatic floor detection and navigation pin restoration passed.")

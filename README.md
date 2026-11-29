@@ -1,4 +1,6 @@
-# Paulchen QoL v0.13.0
+# Paulchen QoL v0.14.0
+
+Paulchen QoL bündelt Instanzkarten mit eigenständiger Spielerortung, Taschen und Bank, Ausrüstungs-Upgrades, Gruppenloot, einen Buffwächter und das Logbuch für WoW Forever. Öffne die Übersicht über den Minimap-Knopf oder mit `/pqol`.
 
 ## Paulchens Instanz-Questplaner
 
@@ -231,6 +233,8 @@ Der automatische Wechsel der Reithandschuhe und das Zurückwechseln unterbrechen
 
 Unter **Einstellungen → Komfort** findest du kategorisierte Optionen mit Suche. Grauverkauf und Quest-Automatik sind pro Charakter einschaltbar und laufen direkt über die Forever-Schnittstellen.
 
+Unter **Händler & Taschen** kannst du die automatische Bindungsbestätigung für direkt geplünderte Gegenstände einstellen. Mit gedrückter **Umschalt**-Taste bestätigst du von Hand. Die Quest-Automatik prüft bei Herzog Nicholas Zverenhoff vor dem Öffnen der Abgabe, ob du 20 Minion’s, 10 Invader’s oder einen Corruptor’s Scourgestone in den Taschen hast.
+
 Unter **Weltkarte & Erkundung** findest du den kompakten Kartenrahmen, Maus- und Spielerkoordinaten, das Gebietsmenü und die weiterhin standardmäßig aktiven Questabgaben. Flugpunkte, Portale und Übergänge verwenden die Forever-Kartendaten und bekannte Wegpunkte. Paulchen kann beim Laufen weitere Übergänge speichern. Boote, Zeppeline, Bahnen, Orte der anderen Fraktion, Instanzeingänge, Geistheiler, ungefähre Gebiets- und Angelstufen sowie erkundete und unerforschte Teilgebiete lassen sich separat einblenden.
 
 Über **Kartenoptionen** auf der Weltkarte kannst du Fenster- und Vollbildgröße getrennt setzen und die Schlachtfeldkarte anpassen. Wenn **Karte verschieben** aktiv ist, ziehst du die Paulchen-Leiste und speicherst beide Positionen getrennt. Unter **Tastenbelegung → Paulchen QoL** kannst du eine Taste für die Karte am eigenen Standort vergeben. Kartenrahmen, Navigation und Zusatzmarker laufen ohne Leatrix. Die Erkundungsansicht verwendet die Originaltexturen des installierten Forever-Clients anhand der [WorldMapOverlay-Daten für Build 1.60.1.70959](https://wago.tools/db2/WorldMapOverlay?build=1.60.1.70959).
@@ -239,9 +243,11 @@ Ein Linksklick auf einen **Instanzeingang** öffnet die Innenkarte mit Route und
 
 Der Instanzführer und seine Fundorte für Upgrades funktionieren bei deaktiviertem DungeonJournal, Forever DungeonRoutes und AtlasLoot. Die Karte verwendet nach Möglichkeit die Texturen des WoW-Clients. Bei fehlender Kartenart zeigt Paulchen die Route schematisch. Weitere Angaben zur Herkunft der Daten stehen in [INSTANCE_DATA.md](INSTANCE_DATA.md).
 
-In bekannten Instanzen öffnet die normale Kartentaste (standardmäßig **M**) direkt **Instanzen → Karte** in Paulchen QoL. Dieselbe Taste schließt die Karte wieder. Über **Weltkarte** wechselst du zur Außenkarte. Der Spielerpfeil folgt Position und Blickrichtung, sofern Forever diese Werte freigibt. Bei bekannter Position ohne Blickrichtung erscheint ein Punkt. Fehlen die Koordinaten, umrandet Paulchen den vom Client gemeldeten Raum, sofern er in den Kartendaten vorkommt. Über **Instanz wählen** und die Pfeile kannst du den Abschnitt und die Ebene manuell wechseln. In **Komfort → Weltkarte & Erkundung** kannst du das automatische Öffnen der Innenkarte umschalten.
+In bekannten Instanzen öffnet die normale Kartentaste (standardmäßig **M**) direkt **Instanzen → Karte** in Paulchen QoL. Dieselbe Taste schließt die Karte wieder. `/pq instanzen` öffnet die Karte der aktuellen Instanz. Über **Weltkarte** wechselst du zur Außenkarte. Deren **Kartenoptionen** enthalten jetzt auch den Blizzard-Schalter **Questziele auf der Karte anzeigen**.
 
-Mit dem **Mausrad** zoomst du in der Innenkarte am Mauszeiger hinein oder heraus. Bei vergrößerter Karte verschiebst du den Ausschnitt durch Ziehen mit der linken Maustaste auf einer freien Kartenfläche.
+Paulchen verwendet direkte Spielerkoordinaten, wenn WoW sie liefert. Sonst berechnet es die Position aus den verfügbaren Entfernungen zu Flugpunkten. Der Spielerpfeil bewegt sich zwischen den Messungen und bleibt im Stand auf der letzten bestätigten Position. Die Karte folgt der Etage, wenn Raum, Kartendaten oder eine gelernte Höhe sie eindeutig erkennen lassen. Über die Pfeile kannst du die Etage auch von Hand wechseln. Einstellungen für Kartentaste und Spielerortung findest du unter **Komfort → Weltkarte & Erkundung**.
+
+Mit dem **Mausrad** zoomst du in der Innenkarte am Mauszeiger hinein oder heraus. Bei vergrößerter Karte verschiebst du den Ausschnitt durch Ziehen mit der linken Maustaste auf einer freien Kartenfläche. Ein Mittelklick setzt den Zoom zurück.
 
 Reisemarker und Instanzeingänge liegen über dem Kartennebel. Fehlen Flugpunkte in den Live-Daten, ergänzt Paulchen bekannte Standorte aus den [Flugpunktdaten des Forever-Clients](https://wago.tools/db2/TaxiNodes?build=1.60.1.70959). Instanzeingänge sind auch auf der Azeroth-Übersicht verfügbar. Für Flugpunkte lässt sich das unter **Flugpunkte auch auf der Azeroth-Übersicht** einschalten. Falls Titan Panel Koordinaten auf derselben Karte anzeigt, blendet Paulchen die entsprechenden Titan-Labels aus, solange seine eigene Anzeige aktiv ist.
 

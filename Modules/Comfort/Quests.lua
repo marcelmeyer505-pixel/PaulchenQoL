@@ -8,6 +8,12 @@ local acceptOptions = {
     [frequency and frequency.Daily or 1] = "questDaily",
     [frequency and frequency.Weekly or 2] = "questWeekly",
 }
+-- Zverenhoff offers these repeatable turn-ins under Available Quests even with empty bags.
+local scourgestoneTurnIns = {
+    [5510] = { itemID = 12840, count = 20 }, -- Minion's Scourgestones
+    [5509] = { itemID = 12841, count = 10 }, -- Invader's Scourgestones
+    [5508] = { itemID = 12843, count = 1 },  -- Corruptor's Scourgestones
+}
 local pending, questID, acted, selected = nil, nil, {}, {}
 
 local function positiveID(value)
@@ -22,6 +28,21 @@ local function acceptsFrequency(value)
     if issecretvalue and issecretvalue(value) then return false end
     local option = acceptOptions[value == nil and 0 or value]
     return option ~= nil and comfort.Enabled(option)
+end
+
+local function hasTurnInItems(id)
+    local requirement = scourgestoneTurnIns[id]
+    if not requirement then return true end
+    local count = read(app.BagItemCount, requirement.itemID)
+    return type(count) == "number" and count >= requirement.count
+        and app.Settings().marks[app.BagItemKey(requirement.itemID)] == nil
+end
+
+local function canSelectAvailable(id, questFrequency)
+    if scourgestoneTurnIns[id] then
+        return comfort.Enabled("questTurnIn") and hasTurnInItems(id)
+    end
+    return acceptsFrequency(questFrequency)
 end
 
 local function action(label, api, ...)
@@ -41,8 +62,9 @@ local function acceptDetail()
     action("Quest-Automatik", AcceptQuest)
 end
 
-local function freeTurnIn()
+local function freeTurnIn(id)
     if read(GetQuestMoneyToGet) ~= 0 or read(GetNumQuestCurrencies) ~= 0 then return false end
+    if not hasTurnInItems(id) then return false end
     local items = read(GetNumQuestItems)
     if type(items) ~= "number" or items < 0 then return false end
     local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
@@ -58,9 +80,9 @@ local function freeTurnIn()
     return true
 end
 
-local function advanceTurnIn(isReward)
+local function advanceTurnIn(id, isReward)
     if not comfort.Enabled("questTurnIn") then return end
-    if not freeTurnIn() then
+    if not freeTurnIn(id) then
         -- Preserve the decision if the player manually opens the reward page,
         -- where the client's list of requirements can already be empty.
         acted.manualTurnIn = true
@@ -94,15 +116,15 @@ local function selectGossip()
         for _, row in ipairs(active) do
             local quest = readable(row)
             local id = quest and readable(quest.questID)
-            if positiveID(id) and readable(quest.isComplete) == true
+            if positiveID(id) and readable(quest.isComplete) == true and hasTurnInItems(id)
                 and selectOnce("turn:" .. id, gossip.SelectActiveQuest, id) then return end
         end
     end
-    if mayAcceptAny() then
+    if mayAcceptAny() or comfort.Enabled("questTurnIn") then
         for _, row in ipairs(available) do
             local quest = readable(row)
             local id = quest and readable(quest.questID)
-            if positiveID(id) and readable(quest.isIgnored) ~= true and acceptsFrequency(quest.frequency)
+            if positiveID(id) and readable(quest.isIgnored) ~= true and canSelectAvailable(id, quest.frequency)
                 and selectOnce("accept:" .. id, gossip.SelectAvailableQuest, id) then return end
         end
     end
@@ -124,15 +146,15 @@ local function selectGreeting()
     if comfort.Enabled("questTurnIn") then
         for index = 1, active do
             local title, complete = read(GetActiveTitle, index)
-            if type(title) == "string" and complete == true
+            if type(title) == "string" and complete == true and hasTurnInItems(read(GetActiveQuestID, index))
                 and selectOnce("greeting:turn:" .. title, SelectActiveQuest, index) then return end
         end
     end
-    if mayAcceptAny() and type(GetAvailableQuestInfo) == "function" then
+    if (mayAcceptAny() or comfort.Enabled("questTurnIn")) and type(GetAvailableQuestInfo) == "function" then
         for index = 1, available do
             local ok, _, value, _, _, id = pcall(GetAvailableQuestInfo, index)
             id = readable(id)
-            if ok and positiveID(id) and acceptsFrequency(value)
+            if ok and positiveID(id) and canSelectAvailable(id, value)
                 and selectOnce("greeting:accept:" .. id, SelectAvailableQuest, index) then return end
         end
     end
@@ -148,9 +170,9 @@ local function handle(dialog)
     if event == "QUEST_DETAIL" and comfort.Visible(QuestFrameDetailPanel) then
         acceptDetail()
     elseif event == "QUEST_PROGRESS" and comfort.Visible(QuestFrameProgressPanel) then
-        advanceTurnIn(false)
+        advanceTurnIn(id, false)
     elseif event == "QUEST_COMPLETE" and comfort.Visible(QuestFrameRewardPanel) then
-        advanceTurnIn(true)
+        advanceTurnIn(id, true)
     end
 end
 
@@ -177,7 +199,7 @@ events:SetScript("OnEvent", function(_, event, continuing)
         local id = not menu and read(GetQuestID) or nil
         local allowed = comfort.CanInteract()
         if positiveID(id) and id ~= questID then questID, acted = id, {} end
-        if event == "QUEST_PROGRESS" and positiveID(id) and (not allowed or not freeTurnIn()) then
+        if event == "QUEST_PROGRESS" and positiveID(id) and (not allowed or not freeTurnIn(id)) then
             -- A manually opened reward page may no longer expose the original requirements.
             acted.manualTurnIn = true
         end

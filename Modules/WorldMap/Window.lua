@@ -120,10 +120,28 @@ local function showDiscovery(self, map)
     end)
 end
 
-local function showLayout(self)
+local function questObjectivesShown()
+    return read(GetCVarBool, "questPOI")
+end
+
+local function showLayout(self, map)
     if not canEdit() or not (MenuUtil and MenuUtil.CreateContextMenu) then return end
     MenuUtil.CreateContextMenu(self, function(_, menu)
         menu:CreateButton(L("Karteneinstellungen öffnen"), function() options.Open("Weltkarte & Erkundung") end)
+        if type(SetCVar) == "function" and type(questObjectivesShown()) == "boolean" then
+            menu:CreateCheckbox(L("Questziele auf der Karte anzeigen"), questObjectivesShown, function()
+                local shown = questObjectivesShown()
+                if not canEdit() or type(shown) ~= "boolean" then return end
+                app.SecureCall(L("Weltkarte"), SetCVar, "questPOI", shown and "0" or "1")
+                -- The native quest pin provider refreshes on CVAR_UPDATE; the area pin has its own refresh.
+                if map.EnumeratePinsByTemplate then
+                    for pin in map:EnumeratePinsByTemplate("QuestBlobPinTemplate") do
+                        if pin.MarkDirty then pin:MarkDirty() end
+                    end
+                end
+                app.RefreshQuestMap()
+            end)
+        end
         if options.Enabled("mapScale") then
             local branch = menu:CreateButton(L("Kartengröße"))
             for _, mode in ipairs({ { "windowScale", "Fenstermodus" }, { "fullScale", "Vollbild" } }) do
@@ -434,7 +452,7 @@ local function attach()
     header.title = style.Label(header, "", 8, 0, 183, 22, "GameFontNormal", style.gold)
     header.zones = button(header, "Gebiete", 196, 77, function(self) showZones(self, map) end)
     header.discovery = button(header, "Erkundung", 278, 93, function(self) showDiscovery(self, map) end)
-    header.layout = button(header, "Kartenoptionen", 376, 112, showLayout)
+    header.layout = button(header, "Kartenoptionen", 376, 112, function(self) showLayout(self, map) end)
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function()
